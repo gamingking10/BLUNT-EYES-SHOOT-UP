@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Explosive Parasite Game — Textured Background & Player Face</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background: #000;
+      touch-action: none;
+      user-select: none;
+    }
+    canvas {
+      display: block;
+      background: #000;
+    }
+    #joystick {
+      position: fixed;
+      bottom: 30px;
+      left: 30px;
+      width: 120px;
+      height: 120px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.15);
+      touch-action: none;
+      z-index: 10;
+    }
+    #stick {
+      position: absolute;
+      width: 60px;
+      height: 60px;
+      background: rgba(255,255,255,0.6);
+      border-radius: 50%;
+      top: 30px;
+      left: 30px;
+      touch-action: none;
+    }
+    #boomButton {
+      position: fixed;
+      bottom: 40px;
+      right: 40px;
+      width: 80px;
+      height: 80px;
+      background: orange;
+      border-radius: 50%;
+      font-weight: bold;
+      font-size: 24px;
+      color: white;
+      text-align: center;
+      line-height: 80px;
+      user-select: none;
+      touch-action: none;
+      z-index: 10;
+      box-shadow: 0 0 15px orange;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="joystick" style="display: none;"><div id="stick"></div></div>
+  <div id="boomButton" style="display: none;">BOOM</div>
+
+  <script>
+  (function(){
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+
+    function resizeCanvas() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener("resize", resizeCanvas);
+    resizeCanvas();
+
+    // Images / textures
+    const backgroundImage = new Image();
+    backgroundImage.src = "https://img.freepik.com/free-vector/hand-drawn-composition-notebook-pattern_23-2149301843.jpg?semt=ais_incoming&w=740&q=80";
+
+    const ammoImage = new Image();
+    ammoImage.src = "https://www.antmascot.com/_next/image?url=https%3A%2F%2Fd3olmw93qe7qxx.cloudfront.net%2Fimages%2Fproducts%2F4039215_PK10.jpg&w=3840&q=20";
+
+    const playerImage = new Image();
+    playerImage.src = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQGAP-nkOhgtmVqw01rIoAQOF-OmMM2UuaGsA4yqWGS5IWUUFEHzW-jbuzD4KDMvAuc0L4&usqp=CAU";
+
+    // Player object
+    const player = {
+      x: canvas.width / 2,
+      y: canvas.height / 2,
+      armX: canvas.width / 2,
+      armY: canvas.height / 2,
+      health: 100,
+      ammo: 50,
+      speed: 3,
+      killCount: 0,
+      damageBonus: 0,
+      size: 40  // diameter for face image
+    };
+
+    const keys = {};
+    document.addEventListener("keydown", e => { keys[e.key.toLowerCase()] = true; });
+    document.addEventListener("keyup", e => { keys[e.key.toLowerCase()] = false; });
+
+    const isTouchDevice = ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+
+    canvas.addEventListener("mousemove", e => {
+      if (!isTouchDevice) {
+        player.armX = e.clientX;
+        player.armY = e.clientY;
+      }
+    });
+
+    let bullets = [];
+    let explosives = [];
+    let enemies = [];
+    let pickups = [];
+
+    let boss = null;
+    let bossSpawned = false;
+    let gameOver = false;
+    let win = false;
+
+    // Audio (optional)
+    const shootSound = new Audio("https://cdn.pixabay.com/download/audio/2023/03/30/audio_d42142eb03.mp3");
+    const pickupSound = new Audio("https://cdn.pixabay.com/download/audio/2022/10/15/audio_ef2d393b2a.mp3");
+    const bossHitSound = new Audio("https://cdn.pixabay.com/download/audio/2023/02/20/audio_106f73381e.mp3");
+    const playerHitSound = new Audio("https://cdn.pixabay.com/download/audio/2022/03/15/audio_c9e3d580f0.mp3");
+    const warningSound = new Audio("https://cdn.pixabay.com/download/audio/2022/10/03/audio_88f1958df4.mp3");
+    const explosionSound = new Audio("https://cdn.pixabay.com/download(audio/2023/02/10/audio_50ae92c5f2.mp3");
+    const bgMusic = new Audio("https://cdn.pixabay.com/download/audio/2023/01/30/audio_a33b5e49c1.mp3");
+    bgMusic.loop = true;
+    bgMusic.volume = 0.3;
+    bgMusic.play().catch(() => {});
+
+    // Mobile UI
+    const joystick = document.getElementById("joystick");
+    const stick = document.getElementById("stick");
+    const boomButton = document.getElementById("boomButton");
+
+    if (isTouchDevice) {
+      joystick.style.display = "block";
+      boomButton.style.display = "block";
+    }
+
+    let joystickActive = false;
+    let joystickCenter = { x: 0, y: 0 };
+    let moveX = 0, moveY = 0;
+
+    function resetJoystick() {
+      joystickCenter = {
+        x: joystick.offsetLeft + joystick.offsetWidth / 2,
+        y: joystick.offsetTop + joystick.offsetHeight / 2
+      };
+      stick.style.left = (joystick.offsetWidth / 2 - stick.offsetWidth / 2) + "px";
+      stick.style.top = (joystick.offsetHeight / 2 - stick.offsetHeight / 2) + "px";
+      moveX = 0;
+      moveY = 0;
+    }
+    resetJoystick();
+
+    joystick.addEventListener("touchstart", e => {
+      e.preventDefault();
+      joystickActive = true;
+    });
+    joystick.addEventListener("touchend", e => {
+      e.preventDefault();
+      joystickActive = false;
+      moveX = 0; moveY = 0;
+      resetJoystick();
+    });
+    joystick.addEventListener("touchmove", e => {
+      e.preventDefault();
+      if (!joystickActive) return;
+      const touch = e.touches[0];
+      const pos = { x: touch.clientX, y: touch.clientY };
+      let dx = pos.x - joystickCenter.x;
+      let dy = pos.y - joystickCenter.y;
+      const maxDist = joystick.offsetWidth / 2;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist > maxDist) {
+        dx = dx / dist * maxDist;
+        dy = dy / dist * maxDist;
+      }
+      stick.style.left = (joystick.offsetWidth / 2 - stick.offsetWidth / 2 + dx) + "px";
+      stick.style.top = (joystick.offsetHeight / 2 - stick.offsetHeight / 2 + dy) + "px";
+      moveX = dx / maxDist;
+      moveY = dy / maxDist;
+    });
+
+    let aiming = false;
+    let aimStart = null;
+    canvas.addEventListener("touchstart", e => {
+      if (isTouchDevice) {
+        for (let t of e.touches) {
+          const elem = document.elementFromPoint(t.clientX, t.clientY);
+          if (elem === joystick || elem === stick || elem === boomButton) continue;
+          aiming = true;
+          aimStart = { x: t.clientX, y: t.clientY };
+          player.armX = aimStart.x;
+          player.armY = aimStart.y;
+          break;
+        }
+      }
+    });
+    canvas.addEventListener("touchmove", e => {
+      if (isTouchDevice && aiming) {
+        const t = e.touches[0];
+        player.armX = t.clientX;
+        player.armY = t.clientY;
+      }
+    });
+    canvas.addEventListener("touchend", e => {
+      if (isTouchDevice) {
+        aiming = false;
+        aimStart = null;
+      }
+    });
+
+    function shootBullet() {
+      if (player.ammo <= 0 || gameOver) return;
+      const dx = player.armX - player.x;
+      const dy = player.armY - player.y;
+      const mag = Math.sqrt(dx * dx + dy * dy);
+      if (mag === 0) return;
+      bullets.push({
+        x: player.x + (dx / mag) * 30,
+        y: player.y + (dy / mag) * 30,
+        dx: dx / mag,
+        dy: dy / mag
+      });
+      player.ammo--;
+      shootSound.cloneNode().play();
+    }
+
+    function throwExplosive() {
+      if (player.ammo <= 0 || gameOver) return;
+      const dx = player.armX - player.x;
+      const dy = player.armY - player.y;
+      const mag = Math.sqrt(dx * dx + dy * dy);
+      if (mag === 0) return;
+      explosives.push({
+        x: player.x + (dx / mag) * 30,
+        y: player.y + (dy / mag) * 30,
+        dx: dx / mag,
+        dy: dy / mag
+      });
+      player.ammo--;
+      shootSound.cloneNode().play();
+    }
+
+    canvas.addEventListener("click", e => {
+      if (!isTouchDevice) shootBullet();
+    });
+    canvas.addEventListener("contextmenu", e => {
+      if (!isTouchDevice) {
+        e.preventDefault();
+        throwExplosive();
+      }
+    });
+    canvas.addEventListener("touchstart", e => {
+      if (isTouchDevice) {
+        for (let t of e.touches) {
+          const elem = document.elementFromPoint(t.clientX, t.clientY);
+          if (elem === joystick || elem === stick || elem === boomButton) continue;
+          shootBullet();
+          break;
+        }
+      }
+    });
+    boomButton.addEventListener("touchstart", e => {
+      e.preventDefault();
+      if (isTouchDevice) throwExplosive();
+    });
+
+    function updatePlayerMovement() {
+      if (isTouchDevice) {
+        player.x += moveX * player.speed;
+        player.y += moveY * player.speed;
+      } else {
+        if (keys["w"]) player.y -= player.speed;
+        if (keys["s"]) player.y += player.speed;
+        if (keys["a"]) player.x -= player.speed;
+        if (keys["d"]) player.x += player.speed;
+      }
+      player.x = Math.max(player.size/2, Math.min(canvas.width - player.size/2, player.x));
+      player.y = Math.max(player.size/2, Math.min(canvas.height - player.size/2, player.y));
+    }
+
+    function spawnEnemy() {
+      let ex, ey;
+      do {
+        ex = Math.random() * canvas.width;
+        ey = Math.random() * canvas.height;
+      } while (Math.hypot(ex - player.x, ey - player.y) < 150);
+      enemies.push({
+        x: ex,
+        y: ey,
+        speed: 1 + Math.random(),
+        health: 3,
+        radius: 15
+      });
+    }
+
+    function spawnAmmoPickup() {
+      pickups.push({
+        x: Math.random() * (canvas.width - 30) + 15,
+        y: Math.random() * (canvas.height - 30) + 15,
+        size: 30,
+        type: "ammo"
+      });
+    }
+
+    function spawnBoss() {
+      boss = {
+        x: Math.random() * (canvas.width - 80) + 40,
+        y: Math.random() * (canvas.height - 80) + 40,
+        health: 100,
+        radius: 40,
+        phase2: false
+      };
+      bossSpawned = true;
+      warningSound.cloneNode().play();
+    }
+
+    let enemySpawnTimer = 0;
+    let enemySpawnInterval = 300;
+    let ammoSpawnTimer = 0;
+    let ammoSpawnInterval = 600;
+
+    function update() {
+      if (gameOver || win) return;
+
+      updatePlayerMovement();
+
+      enemySpawnTimer++;
+      if (enemySpawnTimer >= enemySpawnInterval) {
+        spawnEnemy();
+        enemySpawnTimer = 0;
+      }
+
+      ammoSpawnTimer++;
+      if (ammoSpawnTimer >= ammoSpawnInterval) {
+        spawnAmmoPickup();
+        ammoSpawnTimer = 0;
+      }
+
+      // Bullets
+      for (let i = bullets.length - 1; i >= 0; i--) {
+        const b = bullets[i];
+        b.x += b.dx * 10;
+        b.y += b.dy * 10;
+        if (b.x < 0 || b.x > canvas.width || b.y < 0 || b.y > canvas.height) {
+          bullets.splice(i, 1);
+          continue;
+        }
+        let hit = false;
+        for (let j = enemies.length - 1; j >= 0; j--) {
+          const e = enemies[j];
+          const dist = Math.hypot(b.x - e.x, b.y - e.y);
+          if (dist < e.radius) {
+            e.health -= 1 + player.damageBonus;
+            bullets.splice(i, 1);
+            hit = true;
+            if (e.health <= 0) {
+              enemies.splice(j, 1);
+              player.killCount++;
+              player.damageBonus = Math.floor(player.killCount / 10);
+            }
+            break;
+          }
+        }
+        if (hit) continue;
+        if (bossSpawned) {
+          const distBoss = Math.hypot(b.x - boss.x, b.y - boss.y);
+          if (distBoss < boss.radius) {
+            boss.health -= 1 + player.damageBonus;
+            bossHitSound.cloneNode().play();
+            bullets.splice(i, 1);
+            if (boss.health <= 0) {
+              win = true;
+            } else if (boss.health <= 50 && !boss.phase2) {
+              boss.phase2 = true;
+              boss.radius = 60;
+            }
+            continue;
+          }
+        }
+      }
+
+      // Explosives
+      for (let i = explosives.length - 1; i >= 0; i--) {
+        const ex = explosives[i];
+        ex.x += ex.dx * 6;
+        ex.y += ex.dy * 6;
+        if (ex.x < 0 || ex.x > canvas.width || ex.y < 0 || ex.y > canvas.height) {
+          explosives.splice(i, 1);
+          continue;
+        }
+        let exploded = false;
+        for (let j = enemies.length - 1; j >= 0; j--) {
+          const enemy = enemies[j];
+          if (Math.hypot(ex.x - enemy.x, ex.y - enemy.y) < 50) {
+            for (let k = enemies.length - 1; k >= 0; k--) {
+              const en = enemies[k];
+              if (Math.hypot(ex.x - en.x, ex.y - en.y) < 70) {
+                en.health -= 3 + player.damageBonus;
+                if (en.health <= 0) {
+                  enemies.splice(k, 1);
+                  player.killCount++;
+                  player.damageBonus = Math.floor(player.killCount / 10);
+                }
+              }
+            }
+            explosionSound.cloneNode().play();
+            explosives.splice(i, 1);
+            exploded = true;
+            break;
+          }
+        }
+        if (exploded) continue;
+        if (bossSpawned && Math.hypot(ex.x - boss.x, ex.y - boss.y) < 60) {
+          boss.health -= 10 + player.damageBonus;
+          explosionSound.cloneNode().play();
+          explosives.splice(i, 1);
+          if (boss.health <= 0) {
+            win = true;
+          } else if (boss.health <= 50 && !boss.phase2) {
+            boss.phase2 = true;
+            boss.radius = 60;
+          }
+          continue;
+        }
+      }
+
+      // Enemies move & collision
+      enemies.forEach(e => {
+        const dx = player.x - e.x;
+        const dy = player.y - e.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist > 0) {
+          e.x += (dx / dist) * e.speed;
+          e.y += (dy / dist) * e.speed;
+        }
+        if (dist < e.radius + player.size/2) {
+          player.health -= 0.5;
+          playerHitSound.cloneNode().play();
+          if (player.health <= 0) gameOver = true;
+        }
+      });
+
+      // Boss movement & collision
+      if (bossSpawned) {
+        const dx = player.x - boss.x;
+        const dy = player.y - boss.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist > 0) {
+          boss.x += (dx / dist) * 0.7;
+          boss.y += (dy / dist) * 0.7;
+        }
+        if (dist < boss.radius + player.size/2) {
+          player.health -= 1;
+          playerHitSound.cloneNode().play();
+          if (player.health <= 0) gameOver = true;
+        }
+      }
+
+      // Pickups collection
+      for (let i = pickups.length - 1; i >= 0; i--) {
+        const p = pickups[i];
+        const dist = Math.hypot(player.x - p.x, player.y - p.y);
+        if (dist < (player.size/2 + p.size/2)) {
+          if (p.type === "ammo") {
+            player.ammo += 10;
+            pickupSound.cloneNode().play();
+          }
+          pickups.splice(i, 1);
+        }
+      }
+
+      if (player.killCount >= 30 && !bossSpawned) {
+        spawnBoss();
+      }
+    }
+
+    function drawPlayer() {
+      if (playerImage.complete) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(player.x, player.y, player.size / 2, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.drawImage(playerImage,
+                      player.x - player.size / 2,
+                      player.y - player.size / 2,
+                      player.size,
+                      player.size);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = "yellow";
+        ctx.beginPath();
+        ctx.arc(player.x, player.y, player.size / 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function draw() {
+      // draw background first
+      if (backgroundImage.complete) {
+        // stretch to canvas
+        ctx.drawImage(backgroundImage, 0, 0, canvas.width, canvas.height);
+      } else {
+        // fallback fill
+        ctx.fillStyle = "#222";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+
+      // pickups
+      pickups.forEach(p => {
+        if (p.type === "ammo" && ammoImage.complete) {
+          ctx.drawImage(ammoImage, p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+        } else {
+          ctx.fillStyle = "yellow";
+          ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+        }
+      });
+
+      // draw player face
+      drawPlayer();
+
+      // draw arm
+      ctx.strokeStyle = "white";
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(player.x, player.y);
+      ctx.lineTo(player.armX, player.armY);
+      ctx.stroke();
+
+      // bullets
+      ctx.fillStyle = "white";
+      bullets.forEach(b => {
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // explosives
+      ctx.fillStyle = "yellow";
+      explosives.forEach(ex => {
+        ctx.beginPath();
+        ctx.arc(ex.x, ex.y, 10, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // enemies
+      ctx.fillStyle = "red";
+      enemies.forEach(e => {
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // boss
+      if (bossSpawned) {
+        ctx.beginPath();
+        ctx.fillStyle = boss.phase2 ? "red" : "brown";
+        ctx.arc(boss.x, boss.y, boss.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // HUD
+      ctx.fillStyle = "white";
+      ctx.font = "20px Arial";
+      ctx.fillText("Health: " + Math.floor(player.health), 20, 30);
+      ctx.fillText("Ammo: " + player.ammo, 20, 60);
+      ctx.fillText("Kills: " + player.killCount, 20, 90);
+      ctx.fillText("Damage Bonus: " + player.damageBonus, 20, 120);
+
+      if (gameOver) {
+        ctx.fillStyle = "red";
+        ctx.font = "60px Arial";
+        ctx.fillText("GAME OVER", canvas.width / 2 - 150, canvas.height / 2);
+      } else if (win) {
+        ctx.fillStyle = "lime";
+        ctx.font = "60px Arial";
+        ctx.fillText("YOU WIN!", canvas.width / 2 - 130, canvas.height / 2);
+      }
+    }
+
+    function loop() {
+      update();
+      draw();
+      if (!gameOver && !win) {
+        requestAnimationFrame(loop);
+      }
+    }
+
+    function startWhenReady() {
+      if (backgroundImage.complete && ammoImage.complete && playerImage.complete) {
+        loop();
+      } else {
+        setTimeout(startWhenReady, 100);
+      }
+    }
+    startWhenReady();
+
+  })();
+  </script>
+</body>
+</html>
+
+
+
+
